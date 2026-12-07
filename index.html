@@ -94,7 +94,7 @@
  border-color: var(--green-accent);
  }
 
- /* Seções Especiais (Ações Rápidas - 5 Botões) */
+ /* Seções Especiais (Ações Rápidas) */
  .special-actions {
  display: grid;
  grid-template-columns: repeat(5, 1fr);
@@ -505,6 +505,307 @@
  </div>
 
  <!-- Navegação por Categorias -->
+ <nav class="nav-categories" id="navCategories"></nav>
+
+ <!-- Cardápio Dinâmico -->
+ <main class="menu-container" id="menuContainer">
+ <div class="loading">Carregando cardápio em tempo real... 🎲</div>
+ </main>
+
+ <script>
+ const API_URL = 'https://script.google.com/macros/s/AKfycbwiwNNOrB-Xy400vHhvriyD5NyO43YQBRhoWsnPYrz7_ajkE6MJ_aMwqPXZ61ErtYEdZw/exec';
+
+ const SUBTITULOS_CATEGORIAS = {
+ 'promoção': 'Ofertas especiais por tempo limitado!',
+ 'promocao': 'Ofertas especiais por tempo limitado!',
+ 'petiscos': 'Deliciosas porções para compartilhar e começar a noite',
+ 'burguers especiais': 'Hambúrgueres artesanais suculentos preparados na chapa',
+ 'dados cocktails': 'Drinks autorais e clássicos inspirados na cultura pop',
+ 'esses podem!': 'Deliciosos drinks sem álcool que apresentam a mágica da coquetelaria para todos os públicos',
+ 'mini-drinks': 'Cocktails surpreendentes que cabem em uma dose',
+ 'doses de destilados': 'Shots para brindar com a galera!',
+ 'cervejas artesanais': 'Rótulos selecionados e bem gelados',
+ 'bebidas': 'Refrigerantes, sucos e não alcoólicos',
+ 'especial catálogo de jogos': 'Dezenas de jogos de disponíveis para a sua mesa. Peça agora!'
+ };
+
+ // Termos bloqueados no front-end (nome ou categoria)
+ const TERMOS_BLOQUEADOS = ['chopada', 'halloween', 'degustação de drinks', 'degustacao de drinks'];
+
+ function isBlockedItem(item) {
+ const nome = (item.nome_item || '').toString().toLowerCase();
+ const categoria = (item.categoria || '').toString().toLowerCase();
+ return TERMOS_BLOQUEADOS.some(termo => nome.includes(termo) || categoria.includes(termo));
+ }
+
+ async function loadMenu() {
+ const container = document.getElementById('menuContainer');
+ try {
+ const response = await fetch(API_URL);
+ if (!response.ok) throw new Error("Erro de comunicação com o servidor.");
+
+ const items = await response.json();
+
+ if (!Array.isArray(items) || items.length === 0) {
+ container.innerHTML = `<div class="loading">Nenhum item encontrado na planilha.</div>`;
+ return;
+ }
+
+ renderMenu(items);
+ } catch (err) {
+ console.error("Erro ao carregar os dados:", err);
+ container.innerHTML = `<div class="loading">Erro ao carregar o cardápio.<br><small style="color:#ff6b6b;">${err.message}</small></div>`;
+ }
+ }
+
+ function renderMenu(items) {
+ const container = document.getElementById('menuContainer');
+ const nav = document.getElementById('navCategories');
+ container.innerHTML = '';
+ nav.innerHTML = '';
+
+ const categories = {};
+ let promoItems = [];
+
+ items.forEach(item => {
+ const ativoVal = (item.ativo || '').toString().trim().toLowerCase();
+ const isActive = ativoVal === '1' || ativoVal === 'sim' || ativoVal === 'true';
+
+ if (!isActive || !item.nome_item || isBlockedItem(item)) return;
+
+ const catRaw = item.categoria ? item.categoria.toString().trim() : 'outros';
+ const catKey = catRaw.toLowerCase();
+
+ if (catKey === 'promoção' || catKey === 'promocao') {
+ promoItems.push(item);
+ return;
+ }
+
+ if (!categories[catKey]) {
+ categories[catKey] = {
+ title: catRaw,
+ items: []
+ };
+ }
+ categories[catKey].items.push(item);
+ });
+
+ if (promoItems.length > 0) {
+ let promoHTML = `
+ <div class="promo-container">
+ <h2 class="promo-header-title">🍀O QUE SÓ TEM AQUI NO DADOS!🎲</h2>
+ `;
+
+ promoItems.forEach((item, idx) => {
+ let imgSrc = 'img/default.png';
+ if (item.img && item.img.trim() !== '') {
+ const imgClean = item.img.trim();
+ if (imgClean.startsWith('http://') || imgClean.startsWith('https://')) {
+ imgSrc = imgClean;
+ } else if (imgClean.startsWith('img/')) {
+ imgSrc = imgClean;
+ } else {
+ imgSrc = `img/${imgClean}`;
+ }
+ }
+
+ let priceFormatted = '';
+ if (item.preco && item.preco.trim() !== '') {
+ const numPrice = parseFloat(item.preco.replace(',', '.'));
+ priceFormatted = !isNaN(numPrice) ? `R$ ${numPrice.toFixed(2).replace('.', ',')}` : item.preco;
+ }
+
+ promoHTML += `
+ <div class="promo-card">
+ <img src="${imgSrc}" alt="${item.nome_item}" class="promo-banner" onerror="this.src='img/logo.png'">
+ <div class="promo-body">
+ <div class="promo-title-row">
+ <h3 class="promo-title">${item.nome_item}</h3>
+ <button class="promo-btn-saiba-mais" onclick="togglePromo('promo-desc-${idx}', this)">Saiba mais ▼</button>
+ </div>
+ ${priceFormatted ? `<span class="item-price" style="font-size:18px;">${priceFormatted}</span>` : ''}
+
+ <div class="promo-details" id="promo-desc-${idx}">
+ ${item.peso ? `<div class="item-meta">📦 ${item.peso}</div>` : ''}
+ ${item.estilo ? `<div class="item-meta">🎯 Estilo: ${item.estilo}</div>` : ''}
+ <p class="item-description" style="display:block; -webkit-line-clamp:unset;">${item.descricao || ''}</p>
+ ${item.carac_tecnicas ? `<div class="game-tech">⚙️ ${item.carac_tecnicas}</div>` : ''}
+ </div>
+ </div>
+ </div>
+ `;
+ });
+
+ promoHTML += `</div>`;
+ container.innerHTML += promoHTML;
+ }
+
+ const categoryKeys = Object.keys(categories);
+
+ if (categoryKeys.length === 0 && promoItems.length === 0) {
+ container.innerHTML = `<div class="loading">Nenhum item ativo encontrado na planilha.</div>`;
+ return;
+ }
+
+ let first = true;
+ categoryKeys.forEach(catKey => {
+ const catObj = categories[catKey];
+ const catSlug = catKey.replace(/[^a-z0-9]/g, '-');
+ const subtitle = SUBTITULOS_CATEGORIAS[catKey] || '';
+
+ nav.innerHTML += `<a href="#cat-${catSlug}" onclick="openCategoryBySlug('${catSlug}')" class="nav-tab ${first ? 'active' : ''}">${catObj.title}</a>`;
+ 
+ const isFirstOpen = first;
+ first = false;
+
+ let catHTML = `
+ <section id="cat-${catSlug}">
+ <div class="category-header ${isFirstOpen ? 'open' : ''}" onclick="toggleCategory('content-${catSlug}', this)">
+ <div class="category-title-group">
+ <h2 class="category-title">${catObj.title}</h2>
+ ${subtitle ? `<span class="category-subtitle">${subtitle}</span>` : ''}
+ </div>
+ <span class="category-icon">▼</span>
+ </div>
+
+ <div class="category-content ${isFirstOpen ? 'open' : ''}" id="content-${catSlug}">
+ `;
+
+ catObj.items.forEach((item, index) => {
+ const destVal = (item.destaque || '').toString().trim().toLowerCase();
+ const isGolden = destVal === '1' || destVal === 'sim' || destVal === 'true';
+ const isGame = catKey.includes('jogo');
+
+ const hasImage = item.img && item.img.trim() !== '';
+ let imgSrc = '';
+ if (hasImage) {
+ const imgClean = item.img.trim();
+ if (imgClean.startsWith('http://') || imgClean.startsWith('https://')) {
+ imgSrc = imgClean;
+ } else if (imgClean.startsWith('img/')) {
+ imgSrc = imgClean;
+ } else {
+ imgSrc = `img/${imgClean}`;
+ }
+ }
+
+ let priceFormatted = '';
+ if (item.preco && item.preco.trim() !== '') {
+ const numPrice = parseFloat(item.preco.replace(',', '.'));
+ priceFormatted = !isNaN(numPrice) ? `R$ ${numPrice.toFixed(2).replace('.', ',')}` : item.preco;
+ }
+
+ const descText = item.descricao || '';
+ const hasLongDesc = descText.length > 55;
+
+ catHTML += `
+ <div class="item-card ${isGolden ? 'golden-ticket' : ''} ${!hasImage ? 'no-image' : ''}">
+ ${isGolden ? `<div class="golden-badge">🎟️ Golden Ticket</div>` : ''}
+ 
+ <div class="item-info">
+ <div>
+ <div class="item-header">
+ <h3 class="item-title">${item.nome_item}</h3>
+ ${!hasImage && !isGame && priceFormatted ? `<span class="item-price">${priceFormatted}</span>` : ''}
+ </div>
+
+ ${item.peso ? `<div class="item-meta">📦 ${item.peso}</div>` : ''}
+ ${item.estilo ? `<div class="item-meta">🎯 Estilo: ${item.estilo}</div>` : ''}
+ 
+ ${descText ? `
+ <div class="item-description-container">
+ <p class="item-description" id="desc-${catSlug}-${index}">${descText}</p>${hasLongDesc ? `<button class="expand-btn" onclick="toggleDesc('desc-${catSlug}-${index}', this)">Ver mais ▼</button>` : ''}
+ </div>
+ ` : ''}
+
+ ${item.carac_tecnicas ? `<div class="game-tech">⚙️ ${item.carac_tecnicas}</div>` : ''}
+ </div>
+
+ ${hasImage && !isGame && priceFormatted ? `<span class="item-price">${priceFormatted}</span>` : ''}
+ </div>
+
+ ${hasImage ? `
+ <div class="item-media">
+ <img src="${imgSrc}" alt="${item.nome_item}" onerror="this.src='img/logo.png'">
+ </div>
+ ` : ''}
+ </div>
+ `;
+ });
+
+ catHTML += `
+ </div>
+ </section>
+ `;
+ container.innerHTML += catHTML;
+ });
+ }
+
+ function toggleCategory(contentId, headerElem) {
+ const content = document.getElementById(contentId);
+ const isOpen = content.classList.contains('open');
+
+ if (isOpen) {
+ content.classList.remove('open');
+ headerElem.classList.remove('open');
+ } else {
+ content.classList.add('open');
+ headerElem.classList.add('open');
+ }
+ }
+
+ function openCategoryBySlug(catSlug) {
+ const content = document.getElementById(`content-${catSlug}`);
+ if (content) {
+ content.classList.add('open');
+ const header = content.previousElementSibling;
+ if (header) header.classList.add('open');
+ }
+ }
+
+ function togglePromo(id, btn) {
+ const details = document.getElementById(id);
+ if (details.classList.contains('open')) {
+ details.classList.remove('open');
+ btn.textContent = 'Saiba mais ▼';
+ } else {
+ details.classList.add('open');
+ btn.textContent = 'Recolher ▲';
+ }
+ }
+
+ function toggleDesc(id, btn) {
+ const descElem = document.getElementById(id);
+ if (descElem.classList.contains('expanded')) {
+ descElem.classList.remove('expanded');
+ btn.textContent = 'Ver mais ▼';
+ } else {
+ descElem.classList.add('expanded');
+ btn.textContent = 'Ver menos ▲';
+ }
+ }
+
+ function filterMenu() {
+ const input = document.getElementById('searchInput').value.toLowerCase();
+ const cards = document.querySelectorAll('.item-card, .promo-card');
+ const allContents = document.querySelectorAll('.category-content');
+ const allHeaders = document.querySelectorAll('.category-header');
+
+ if (input.trim() !== '') {
+ allContents.forEach(c => c.classList.add('open'));
+ allHeaders.forEach(h => h.classList.add('open'));
+ }
+
+ cards.forEach(card => {
+ const text = card.textContent.toLowerCase();
+ card.style.display = text.includes(input) ? "flex" : "none";
+ });
+ }
+
+ loadMenu();
+ </script>
+</body>
+  </html> <!-- Navegação por Categorias -->
  <nav class="nav-categories" id="navCategories"></nav>
 
  <!-- Cardápio Dinâmico -->
